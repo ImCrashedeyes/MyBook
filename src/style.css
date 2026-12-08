@@ -200,3 +200,18 @@ button.chip:hover { border-color: var(--doux); }
 /* Dans l'éditeur, ingrédients puis étapes l'un sous l'autre : chaque ingrédient a la place pour ses 3 cases */
 .ecrire .deux-colonnes { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 .ecrire #ingredients { max-width: 680px; }
+
+/* ---------- Fenêtre « Ajouter aux courses » ---------- */
+.modale { border: 0; border-radius: 14px; padding: 0; width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 48px); background: var(--carte); color: var(--texte); box-shadow: 0 24px 60px rgba(27, 33, 30, .22); }
+.modale::backdrop { background: rgba(27, 33, 30, .35); }
+.modale form { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; }
+.modale h2 { font-family: var(--titre); font-size: 22px; margin: 0; }
+.modale .sous-titre { margin: -8px 0 0; font-size: 13px; color: var(--doux); }
+.liste-courses { display: flex; flex-direction: column; max-height: 42vh; overflow: auto; border: 1px solid var(--trait); border-radius: 10px; }
+.liste-courses .article { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-bottom: 1px solid #EEF1EE; font-size: 14px; cursor: pointer; }
+.liste-courses .article:last-child { border-bottom: 0; }
+.liste-courses .article input { width: 17px; height: 17px; accent-color: var(--accent); flex-shrink: 0; }
+.liste-courses .article input:not(:checked) + span { color: #8A948E; text-decoration: line-through; }
+.modale .lien-bouton { align-self: flex-start; margin-top: -6px; }
+.actions.fin { justify-content: flex-end; }
+.btn:disabled { opacity: .5; cursor: default; }

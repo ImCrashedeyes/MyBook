@@ -137,6 +137,64 @@ fn enregistrer_reglages(contenu: String) -> Result<(), String> {
     ecrire_sur(&racine()?.join("reglages.json"), contenu.as_bytes())
 }
 
+// ---------- Liste de courses dans l'app Rappels ----------
+// Passe par AppleScript (osascript) : la première fois, le Mac demande
+// « Mon Cahier souhaite contrôler Rappels » ; il faut répondre OK.
+// Les textes sont donnés comme arguments, jamais collés dans le script : un nom bizarre ne peut rien casser.
+
+const SCRIPT_RAPPELS: &str = r#"on run argv
+  set nomListe to item 1 of argv
+  set noteRecette to item 2 of argv
+  set ajoutes to 0
+  tell application "Reminders"
+    if not (exists list nomListe) then make new list with properties {name:nomListe}
+    set laListe to list nomListe
+    set dejaLa to name of (reminders of laListe whose completed is false)
+    repeat with i from 3 to count of argv
+      set article to item i of argv
+      if dejaLa does not contain article then
+        make new reminder at end of laListe with properties {name:article, body:noteRecette}
+        set ajoutes to ajoutes + 1
+      end if
+    end repeat
+  end tell
+  return ajoutes
+end run"#;
+
+/// Ajoute les articles à la liste (créée si besoin). Renvoie combien ont été ajoutés
+/// (un article déjà présent et pas encore coché n'est pas ajouté deux fois).
+#[tauri::command]
+async fn ajouter_courses(liste: String, note: String, articles: Vec<String>) -> Result<u32, String> {
+    let liste = liste.trim().to_string();
+    let articles: Vec<String> = articles.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
+    if liste.is_empty() {
+        return Err("Donne un nom à la liste".into());
+    }
+    if articles.is_empty() {
+        return Err("Aucun ingrédient choisi".into());
+    }
+    let sortie = tauri::async_runtime::spawn_blocking(move || {
+        std::process::Command::new("/usr/bin/osascript")
+            .arg("-e")
+            .arg(SCRIPT_RAPPELS)
+            .arg(&liste)
+            .arg(&note)
+            .args(&articles)
+            .output()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("Impossible d'ouvrir Rappels : {e}"))?;
+    if !sortie.status.success() {
+        let err = String::from_utf8_lossy(&sortie.stderr);
+        if err.contains("-1743") || err.contains("-10004") || err.to_lowercase().contains("not authorized") {
+            return Err("Mon Cahier n'a pas le droit d'utiliser Rappels. Va dans Réglages Système › Confidentialité et sécurité › Automatisation, et coche Rappels sous Mon Cahier.".into());
+        }
+        return Err(format!("Rappels a refusé : {}", err.trim()));
+    }
+    Ok(String::from_utf8_lossy(&sortie.stdout).trim().parse().unwrap_or(0))
+}
+
 // ---------- Mises à jour ----------
 // Chaque version publiée sur GitHub (voir publier.sh) contient un fichier latest.json signé.
 // L'app le lit au démarrage quand internet est là, et propose la nouvelle version.
@@ -178,6 +236,7 @@ fn main() {
             supprimer_recette,
             lire_reglages,
             enregistrer_reglages,
+            ajouter_courses,
             version,
             maj_verifier,
             maj_installer

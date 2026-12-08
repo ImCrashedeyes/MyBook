@@ -413,6 +413,7 @@ function vueRecette(id) {
             <button type="button" class="lien-bouton" id="revenir">Revenir à ${base}</button></div>` : ''}
           <div class="actions">
             ${r.etapes.length ? `<a class="btn principal" href="#/cuisine/${r.id}">Mode cuisine</a>` : ''}
+            ${r.ingredients.length ? `<button class="btn" type="button" id="courses"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H6.2"/><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/></svg>Ajouter aux courses</button>` : ''}
             <a class="btn" href="#/ecrire/${r.id}">Modifier</a>
             <button class="btn" type="button" id="favori" aria-pressed="${r.favori}">${r.favori ? '♥ Favori' : '♡ Ajouter aux favoris'}</button>
             <button class="btn" type="button" id="tester" aria-pressed="${r.aTester}">${r.aTester ? '✓ À tester' : 'À tester'}</button>
@@ -444,6 +445,7 @@ function vueRecette(id) {
     if (r0) r0.onclick = () => { delete etat.portions[id]; vueRecette(id); };
   }
   $('#favori').onclick = () => { r.favori = !r.favori; sauverRecette(r); rafraichir(); };
+  if ($('#courses')) $('#courses').onclick = () => ouvrirCourses(r, facteur, base ? pers : 0);
   $('#tester').onclick = () => { r.aTester = !r.aTester; sauverRecette(r); rafraichir(); };
   $('#supprimer').onclick = () => {
     if (!confirm(`Supprimer « ${r.nom} » ? Elle disparaîtra de ton cahier.`)) return;
@@ -627,6 +629,73 @@ function vueEcrire(id, params) {
     if (modifie && !confirm('Quitter sans ranger ? Tes changements seront perdus.')) e.preventDefault();
   });
   if (!existante) form.nom.focus();
+}
+
+/* ---------- Liste de courses (app Rappels) ---------- */
+const CLE_LISTE = 'mon-cahier-liste-courses';
+function articleCourses(ing, facteur) {
+  const enTexte = (html) => { const d = document.createElement('div'); d.innerHTML = html; return d.textContent.trim(); };
+  const nom = ing.nom ? ing.nom.charAt(0).toUpperCase() + ing.nom.slice(1) : '';
+  if (!ing.qte) return enTexte(aLEchelle(nom, facteur));
+  const q = quantite(ing, facteur);
+  return nom ? `${nom} (${q})` : q;
+}
+function ouvrirCourses(r, facteur, pers) {
+  document.querySelector('#modale-courses')?.remove();
+  const articles = r.ingredients.map((ing) => articleCourses(ing, facteur));
+  const nomListe = localStorage.getItem(CLE_LISTE) || 'Courses';
+  const m = document.createElement('dialog');
+  m.id = 'modale-courses';
+  m.className = 'modale';
+  m.setAttribute('aria-labelledby', 'titre-courses');
+  m.innerHTML = `<form method="dialog">
+    <h2 id="titre-courses">Ajouter aux courses</h2>
+    <p class="sous-titre">${echap(r.nom)}${pers ? ` · pour ${pers} personne${pers > 1 ? 's' : ''}` : ''}. Décoche ce que tu as déjà.</p>
+    <div class="liste-courses">${articles.map((a, i) => `<label class="article"><input type="checkbox" checked data-i="${i}"><span>${echap(a)}</span></label>`).join('')}</div>
+    <button type="button" class="lien-bouton" id="tout-courses">Tout décocher</button>
+    <label class="champ">Liste dans Rappels<input name="liste" value="${echap(nomListe)}" autocomplete="off"></label>
+    <div class="actions fin">
+      <button class="btn" value="annuler">Annuler</button>
+      <button class="btn principal" type="button" id="envoyer-courses"></button>
+    </div></form>`;
+  document.body.append(m);
+  const cases = [...m.querySelectorAll('.article input')];
+  const choisis = () => cases.filter((c) => c.checked).map((c) => articles[c.dataset.i]);
+  const majBouton = () => {
+    const n = choisis().length;
+    const b = m.querySelector('#envoyer-courses');
+    b.textContent = n ? `Ajouter ${n} article${n > 1 ? 's' : ''}` : 'Rien à ajouter';
+    b.disabled = !n;
+    m.querySelector('#tout-courses').textContent = n === cases.length ? 'Tout décocher' : 'Tout cocher';
+  };
+  cases.forEach((c) => c.addEventListener('change', majBouton));
+  m.querySelector('#tout-courses').onclick = () => { const tous = choisis().length !== cases.length; cases.forEach((c) => (c.checked = tous)); majBouton(); };
+  m.querySelector('#envoyer-courses').onclick = async (e) => {
+    const b = e.currentTarget;
+    const liste = m.querySelector('[name=liste]').value.trim() || 'Courses';
+    const choix = choisis();
+    localStorage.setItem(CLE_LISTE, liste);
+    b.disabled = true;
+    b.textContent = 'Envoi à Rappels…';
+    try {
+      if (TAURI) {
+        const note = `Pour « ${r.nom} »${pers ? ` (${pers} pers.)` : ''}`;
+        const n = await TAURI.invoke('ajouter_courses', { liste, note, articles: choix });
+        const deja = choix.length - n;
+        toast(n ? `${n} article${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} à « ${liste} » dans Rappels${deja ? ` (${deja} déjà dans la liste)` : ''}` : `Tout est déjà dans « ${liste} »`);
+      } else {
+        await navigator.clipboard.writeText(choix.join('\n'));
+        toast('Liste copiée (Rappels marche dans l\'app Mac)');
+      }
+      m.close();
+    } catch (err) {
+      toast(String(err));
+      majBouton();
+    }
+  };
+  m.addEventListener('close', () => m.remove());
+  majBouton();
+  m.showModal();
 }
 
 /* ---------- Mode cuisine ---------- */
