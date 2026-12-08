@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mon Cahier",
+  "version": "0.1.0",
+  "identifier": "fr.mon-cahier.app",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Mon Cahier",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 380,
+        "minHeight": 500,
+        "center": true
+      }
+    ],
+    "withGlobalTauri": true,
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "publisher": "Mon Cahier",
+    "shortDescription": "Mes recettes, dans un espace privé",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUxODM3OEVGNkUyMDEwOTkKUldTWkVDQnU3M2lEVWN2ZFY1aUU4cHl1ekMrYmx3ZE5LQXBtaUhSdURwcWQyeUFIOWx1ZWVhZ0oK",
+      "endpoints": [
+        "https://github.com/ImCrashedeyes/MyBook/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

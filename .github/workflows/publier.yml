@@ -1,0 +1,44 @@
+# Fabrique l'app Mac sur GitHub et la publie comme nouvelle version.
+# Se lance tout seul quand ./publier.sh envoie une étiquette « v1.2.3 ».
+# Les apps déjà installées voient alors la mise à jour (fichier latest.json de la version).
+name: Publier une version
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cible: aarch64-apple-darwin   # Mac Apple (M1, M2…)
+          - cible: x86_64-apple-darwin    # Mac Intel
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.cible }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Mon Cahier ${{ github.ref_name }}'
+          releaseBody: 'Nouvelle version de Mon Cahier.'
+          releaseDraft: false
+          prerelease: false
+          args: --target ${{ matrix.cible }}

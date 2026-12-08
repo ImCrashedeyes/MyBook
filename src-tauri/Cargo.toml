@@ -1,0 +1,22 @@
+[package]
+name = "mon-cahier"
+version = "0.1.0"
+description = "Mon cahier : mes recettes, dans un espace privé"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "6"
+base64 = "0.22"
+tauri-plugin-updater = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
