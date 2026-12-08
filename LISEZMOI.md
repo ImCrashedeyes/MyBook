@@ -7,8 +7,8 @@ C'est une app Tauri, comme « Outils Logistique » : l'interface en HTML est dan
 
 - **Accueil** : toutes tes recettes en cartes, avec une recherche (nom, ingrédient, étiquette, note), des filtres « 30 min ou moins » et par étiquette, et un tri (récentes, par nom, les plus rapides).
 - **Dossiers** : Plats, Desserts, Sauces, Entrées, plus ceux que tu ajoutes. **Favoris** et **À tester** dans le menu.
-- **Écrire une recette** : nom, temps, nombre de personnes, dossier, ingrédients et étapes (Entrée ajoute une ligne), photo (clique ou glisse-la), étiquettes, note perso.
-- **Lire une recette** : cases à cocher pour les ingrédients, et le bouton − / + recalcule les quantités selon le nombre de personnes.
+- **Écrire une recette** : nom, temps, nombre de personnes, dossier, ingrédients et étapes (Entrée ajoute une ligne), photo (clique ou glisse-la), étiquettes, note perso. Chaque ingrédient a trois cases : la quantité, l'unité (g, kg, ml, cl, l, cuillère, pincée, gousse…) et le nom.
+- **Lire une recette** : cases à cocher pour les ingrédients. Le bouton − / + adapte la recette à moins (ou plus) de personnes : les quantités changées s'affichent en vert, avec des arrondis de cuisine (1,2 kg pour 6 devient 400 g pour 2, 2 cuillères deviennent ⅔). Les grammes et centilitres cités dans les étapes suivent aussi ; les temps et les températures ne bougent pas. « Revenir à 6 » remet la recette d'origine. Le mode cuisine garde les quantités choisies.
 - **Mode cuisine** : une étape à la fois, en gros caractères. Flèches du clavier ou boutons pour avancer, Échap pour sortir.
 - **Mises à jour** : quand une nouvelle version existe sur GitHub et que le Mac est connecté à internet, un encart jaune « Nouvelle version » apparaît dans le menu. Un clic l'installe et relance l'app.
 
@@ -43,7 +43,8 @@ Les mises à jour sont signées. La clé de signature est sur ce Mac, dans `~/.t
 2. Glisse `construire-mac.sh` dans la fenêtre, puis appuie sur **Entrée**.
 3. À la fin, le dossier avec **Mon Cahier.app** s'ouvre. Glisse l'app dans **Applications**.
 
-Si le Mac affiche « développeur non identifié », fais un clic droit sur l'app > **Ouvrir**.
+Si tu prends l'app sur la page GitHub : choisis le fichier **aarch64** pour un Mac Apple (M1, M2…), **x64** pour un Mac Intel.
+Au premier lancement, le Mac dit « Apple n'a pas pu confirmer… » : clique sur **Terminé**, puis va dans **Réglages Système > Confidentialité et sécurité**, descends jusqu'à « Mon Cahier a été bloqué » et clique sur **Ouvrir quand même**. Ce n'est demandé qu'une fois : les mises à jour suivantes s'installent sans ce message.
 
 ## Continuer avec Claude
 

@@ -173,3 +173,30 @@ button.chip:hover { border-color: var(--doux); }
   .tete-recette h1, .entete h1 { font-size: 30px; }
   .ecrire .cote { max-width: none; }
 }
+
+/* ---------- Ingrédients : quantité, unité, nom ---------- */
+.entete-ing, .ligne-ing { display: grid; grid-template-columns: 76px 118px minmax(0, 1fr) 32px; gap: 8px; align-items: center; }
+.entete-ing { font-size: 12px; font-weight: 600; color: var(--doux); margin-bottom: -2px; }
+.ligne-ing input, .ligne-ing select { min-width: 0; width: 100%; font-size: 14px; color: var(--texte); border: 1px solid var(--trait-fort); border-radius: 8px; padding: 9px 11px; background: #fff; }
+.ligne-ing select { padding: 9px 6px; }
+.ligne-ing .qte-saisie { text-align: right; }
+.ligne-ing .retirer { background: none; border: 0; color: var(--doux); width: 32px; height: 38px; border-radius: 6px; font-size: 18px; }
+.ligne-ing .retirer:hover { background: var(--menu); color: var(--danger); }
+
+/* ---------- Lecture : quantités et personnes ---------- */
+.texte-ing { display: flex; gap: 10px; align-items: baseline; }
+.texte-ing .qte { flex-shrink: 0; min-width: 78px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.adapte { color: var(--accent); font-weight: 600; }
+.ingredient.coche .adapte { color: inherit; }
+.portions button:disabled { opacity: .35; cursor: default; }
+.bandeau-portions { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: #E6EFEA; color: var(--accent-fonce); font-size: 13px; line-height: 1.45; }
+.lien-bouton { background: none; border: 0; padding: 0; color: var(--accent); font-weight: 600; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.aide-portions { font-size: 13px; color: var(--doux); margin: 10px 0 0; }
+.pour-qui { font-family: var(--corps); font-size: 13px; font-weight: 600; color: var(--accent); background: #E6EFEA; border-radius: 6px; padding: 2px 8px; margin-left: 6px; vertical-align: middle; }
+@media (max-width: 760px) {
+  .entete-ing, .ligne-ing { grid-template-columns: 62px 96px minmax(0, 1fr) 28px; gap: 6px; }
+  .texte-ing .qte { min-width: 64px; }
+}
+/* Dans l'éditeur, ingrédients puis étapes l'un sous l'autre : chaque ingrédient a la place pour ses 3 cases */
+.ecrire .deux-colonnes { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+.ecrire #ingredients { max-width: 680px; }

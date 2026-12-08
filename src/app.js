@@ -61,7 +61,7 @@ function normaliser(r) {
     cuisson: r.cuisson || '',
     personnes: Number(r.personnes) || 0,
     etiquettes: Array.isArray(r.etiquettes) ? r.etiquettes : [],
-    ingredients: Array.isArray(r.ingredients) ? r.ingredients : [],
+    ingredients: (Array.isArray(r.ingredients) ? r.ingredients : []).map(versIngredient).filter((i) => i.qte || i.nom),
     etapes: Array.isArray(r.etapes) ? r.etapes : [],
     note: r.note || '',
     photo: r.photo || '',
@@ -106,14 +106,144 @@ function tempsTotal(r) {
   return Math.floor(total / 60) + ' h' + (total % 60 ? ' ' + String(total % 60).padStart(2, '0') : '');
 }
 
-/* Met les quantités à l'échelle : « 1,2 kg de veau » pour 6 → pour 3 : « 0,6 kg de veau » */
-function aLEchelle(ligne, facteur) {
-  if (facteur === 1) return ligne;
-  return ligne.replace(/^(\d+\/\d+|\d+(?:[.,]\d+)?)/, (n) => {
-    let v = n.includes('/') ? n.split('/').reduce((a, b) => a / b) : Number(n.replace(',', '.'));
-    v = Math.round(v * facteur * 100) / 100;
-    return String(v).replace('.', ',');
-  });
+/* ---------- Quantités adaptées au nombre de personnes ----------
+   Recette notée pour 6, faite pour 2 :
+     « 1,2 kg de veau »         → « 400 g de veau »
+     « 3 œufs »                 → « 1 œufs »
+     « 2 c. à soupe de crème »  → « ⅔ c. à soupe de crème »
+     « 200 à 250 g de farine »  → « 65 à 85 g de farine »
+   Dans les étapes, seules les quantités avec une unité (g, cl, cuillères…) changent :
+   les minutes et les degrés restent les mêmes. */
+const GLYPHES = { '½': 1 / 2, '¼': 1 / 4, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 1 / 8 };
+const NB = '(?:\\d+ \\d+/\\d+|\\d+/\\d+|\\d+(?:[.,]\\d+)?[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛])';
+const RE_QTE = new RegExp(`(${NB})(?:(\\s*(?:à|-|–|ou)\\s*)(${NB}))?`, 'g');
+const RE_METRIQUE = /^(\s*)(kilogrammes?|kilos?|kg|grammes?|mg|g|litres?|dl|cl|ml|l)(?![a-zà-ÿ])/i;
+const RE_CUILLERE = /^\s*(c\.?\s?à\s?(soupe|café)|c\.?\s?à\s?[sc]\.?|cuill[eè]res?|càs|càc|cas|cac|cs|cc)(?![a-zà-ÿ])/i;
+const MASSE = { mg: 0.001, g: 1, gramme: 1, grammes: 1, kg: 1000, kilo: 1000, kilos: 1000, kilogramme: 1000, kilogrammes: 1000 };
+const VOLUME = { ml: 1, cl: 10, dl: 100, l: 1000, litre: 1000, litres: 1000 };
+const virgule = (v) => String(v).replace('.', ',');
+
+function valeur(t) {
+  let m;
+  if ((m = t.match(/^(\d+) (\d+)\/(\d+)$/))) return +m[1] + m[2] / m[3];
+  if ((m = t.match(/^(\d+)\/(\d+)$/))) return m[1] / m[2];
+  const g = GLYPHES[t.slice(-1)] || 0;
+  const n = g ? t.slice(0, -1) : t;
+  return (n ? Number(n.replace(',', '.')) : 0) + g;
+}
+
+/* Pour ce qui se compte (œufs, cuillères, boîtes…) : 1 ½, ⅓, ¾ plutôt que 0,33 */
+function joli(v) {
+  if (v >= 10) return String(Math.round(v));
+  const parts = [[0, ''], [1 / 4, '¼'], [1 / 3, '⅓'], [1 / 2, '½'], [2 / 3, '⅔'], [3 / 4, '¾'], [1, '']];
+  let ent = Math.floor(v);
+  const reste = v - ent;
+  let [f, s] = parts.reduce((a, b) => (Math.abs(b[0] - reste) < Math.abs(a[0] - reste) ? b : a));
+  if (f === 1) ent += 1;
+  if (!ent && !s) s = '¼'; // jamais « 0 œuf »
+  return ent ? (s ? `${ent} ${s}` : String(ent)) : s;
+}
+
+/* Grammes et litres : arrondis de cuisine, et 0,4 kg devient 400 g */
+function arrondi(v) {
+  return v < 10 ? Math.round(v * 2) / 2 : v < 100 ? Math.round(v) : Math.round(v / 5) * 5;
+}
+function metrique(valeurs, unite) {
+  const u = unite.toLowerCase();
+  const masse = u in MASSE;
+  const base = valeurs.map((v) => v * (masse ? MASSE[u] : VOLUME[u]));
+  const max = Math.max(...base);
+  const [div, nom] = masse ? (max >= 1000 ? [1000, 'kg'] : [1, 'g'])
+    : max >= 1000 ? [1000, 'l'] : u === 'ml' ? [1, 'ml'] : [10, 'cl'];
+  const txt = base.map((v) => virgule(div === 1000 ? Math.round((v / div) * 100) / 100 : arrondi(v / div)));
+  return { txt, nom };
+}
+
+/* Renvoie la ligne prête à afficher (HTML), les quantités changées en vert */
+function aLEchelle(ligne, facteur, etape = false) {
+  if (facteur === 1) return echap(ligne);
+  let sortie = '', dernier = 0, fait = false;
+  for (const m of ligne.matchAll(RE_QTE)) {
+    if (!etape && fait) break; // un ingrédient : seule sa première quantité change
+    if (m.index < dernier) continue;
+    const avant = ligne.slice(0, m.index);
+    if ((avant.match(/\(/g) || []).length > (avant.match(/\)/g) || []).length) continue; // « (400 g) » entre parenthèses : inchangé
+    if (/[0-9A-Za-zÀ-ÿ]$/.test(avant)) continue; // fait partie d'un mot, ex. « farine T45 »
+    const apres = ligne.slice(m.index + m[0].length);
+    const met = apres.match(RE_METRIQUE);
+    if (etape && !met && !RE_CUILLERE.test(apres)) continue;
+    const valeurs = [m[1], m[3]].filter(Boolean).map((t) => valeur(t) * facteur);
+    let rempl, fin = m.index + m[0].length;
+    if (met) {
+      const { txt, nom } = metrique(valeurs, met[2]);
+      rempl = txt.join(m[2] || '') + ' ' + nom;
+      fin += met[0].length;
+    } else {
+      rempl = valeurs.map(joli).join(m[2] || '');
+    }
+    sortie += echap(ligne.slice(dernier, m.index)) + `<strong class="adapte">${echap(rempl)}</strong>`;
+    dernier = fin;
+    fait = true;
+  }
+  return sortie + echap(ligne.slice(dernier));
+}
+
+/* ---------- Un ingrédient = quantité + unité + nom ---------- */
+const UNITES = [
+  ['', 'à la pièce'],
+  ['Poids', ['g', 'kg']],
+  ['Volume', ['ml', 'cl', 'l']],
+  ['Cuillères', ['c. à soupe', 'c. à café']],
+  ['Autres', ['pincée', 'sachet', 'boîte', 'tranche', 'gousse', 'botte', 'verre']],
+];
+const TOUTES_UNITES = UNITES.flatMap(([, u]) => (Array.isArray(u) ? u : []));
+const PLURIEL = ['pincée', 'sachet', 'boîte', 'tranche', 'gousse', 'botte', 'verre'];
+// pour relire les anciennes recettes écrites en une ligne (« 200 g de farine »)
+const ALIAS = [
+  [/^(kilogrammes?|kilos?|kg)(?![a-zà-ÿ])/i, 'kg'],
+  [/^(grammes?|gr|g)(?![a-zà-ÿ])/i, 'g'],
+  [/^(millilitres?|ml)(?![a-zà-ÿ])/i, 'ml'],
+  [/^(centilitres?|cl)(?![a-zà-ÿ])/i, 'cl'],
+  [/^(litres?|l)(?![a-zà-ÿ'’])/i, 'l'],
+  [/^(c\.?\s?à\s?(soupe|s\.?)|cuill[eè]res?\s+à\s+soupe|càs|cas|cs)(?![a-zà-ÿ])/i, 'c. à soupe'],
+  [/^(c\.?\s?à\s?(café|c\.?)|cuill[eè]res?\s+à\s+café|càc|cac|cc)(?![a-zà-ÿ])/i, 'c. à café'],
+  ...PLURIEL.map((u) => [new RegExp(`^${u.replace('î', '[îi]')}s?(?![a-zà-ÿ])`, 'i'), u]),
+];
+
+function versIngredient(x) {
+  if (x && typeof x === 'object') {
+    return { qte: String(x.qte ?? '').trim(), unite: TOUTES_UNITES.includes(x.unite) ? x.unite : '', nom: String(x.nom ?? '').trim() };
+  }
+  const t = String(x ?? '').trim();
+  const m = t.match(new RegExp(`^(${NB}(?:\\s*(?:à|-|–)\\s*${NB})?)\\s*`));
+  if (!m) return { qte: '', unite: '', nom: t };
+  let reste = t.slice(m[0].length), unite = '';
+  for (const [re, u] of ALIAS) {
+    const a = reste.match(re);
+    if (a) { unite = u; reste = reste.slice(a[0].length).trim(); break; }
+  }
+  return { qte: m[1].trim(), unite, nom: reste.replace(/^(de |d'|d’)/i, '') };
+}
+const texteIngredient = (i) => [i.qte, i.unite, i.nom].filter(Boolean).join(' ');
+
+/* Quantité affichée, adaptée au nombre de personnes : « 400 g », « 1 ½ c. à soupe », « 2 gousses » */
+function quantite(ing, facteur) {
+  const m = ing.qte.match(new RegExp(`^(${NB})(?:(\\s*(?:à|-|–)\\s*)(${NB}))?$`));
+  if (!m) return [ing.qte, ing.unite].filter(Boolean).join(' '); // « quelques », « un peu »…
+  const valeurs = [m[1], m[3]].filter(Boolean).map((t) => valeur(t) * facteur);
+  const sep = m[2] || '';
+  if (ing.unite in MASSE || ing.unite in VOLUME) {
+    if (facteur === 1) return `${ing.qte} ${ing.unite}`;
+    const { txt, nom } = metrique(valeurs, ing.unite);
+    return txt.join(sep) + ' ' + nom;
+  }
+  const nombre = facteur === 1 ? ing.qte : valeurs.map(joli).join(sep);
+  const u = ing.unite && PLURIEL.includes(ing.unite) && Math.max(...valeurs) >= 2 ? ing.unite + 's' : ing.unite;
+  return u ? `${nombre} ${u}` : nombre;
+}
+function afficherIngredient(ing, facteur) {
+  if (!ing.qte) return `<span class="nom-ing">${aLEchelle(ing.nom, facteur)}</span>`;
+  return `<span class="qte${facteur !== 1 ? ' adapte' : ''}">${echap(quantite(ing, facteur))}</span><span class="nom-ing">${echap(ing.nom)}</span>`;
 }
 
 function bonjour() {
@@ -189,7 +319,7 @@ function vueAccueil(params) {
     if (puce === '__rapide') { const t = minutes(r.prep) + minutes(r.cuisson); if (!t || t > 30) return false; }
     else if (puce && !r.etiquettes.includes(puce)) return false;
     if (!q) return true;
-    return sansAccents([r.nom, r.dossier, r.note, ...r.etiquettes, ...r.ingredients].join(' ')).includes(q);
+    return sansAccents([r.nom, r.dossier, r.note, ...r.etiquettes, ...r.ingredients.map(texteIngredient)].join(' ')).includes(q);
   });
   const tris = {
     modifiee: (a, b) => b.modifiee - a.modifiee,
@@ -278,6 +408,9 @@ function vueRecette(id) {
         <div class="infos">
           <h1>${echap(r.nom)}</h1>
           <div class="ligne-chips">${chips}</div>
+          ${base && pers !== base ? `<div class="bandeau-portions">
+            <span>Quantités adaptées pour <strong>${pers} personne${pers > 1 ? 's' : ''}</strong> (recette notée pour ${base}).${pers < base ? ' Dans un plat plus petit, la cuisson est souvent un peu plus courte : surveille-la.' : ''}</span>
+            <button type="button" class="lien-bouton" id="revenir">Revenir à ${base}</button></div>` : ''}
           <div class="actions">
             ${r.etapes.length ? `<a class="btn principal" href="#/cuisine/${r.id}">Mode cuisine</a>` : ''}
             <a class="btn" href="#/ecrire/${r.id}">Modifier</a>
@@ -289,10 +422,11 @@ function vueRecette(id) {
       </div>
       <div class="deux-colonnes">
         <section><h2>Ingrédients</h2>
-          ${r.ingredients.length ? r.ingredients.map((ing, i) => `<label class="ingredient${coches[i] ? ' coche' : ''}"><input type="checkbox" data-i="${i}" ${coches[i] ? 'checked' : ''}><span>${echap(aLEchelle(ing, facteur))}</span></label>`).join('') : '<p class="dates">Aucun ingrédient noté.</p>'}
+          ${r.ingredients.length ? r.ingredients.map((ing, i) => `<label class="ingredient${coches[i] ? ' coche' : ''}"><input type="checkbox" data-i="${i}" ${coches[i] ? 'checked' : ''}><span class="texte-ing">${afficherIngredient(ing, facteur)}</span></label>`).join('') : '<p class="dates">Aucun ingrédient noté.</p>'}
+          ${!base && r.ingredients.length ? `<p class="aide-portions">Pour adapter les quantités à un autre nombre de personnes, indique pour combien est cette recette dans <a href="#/ecrire/${r.id}">Modifier</a>.</p>` : ''}
         </section>
         <section><h2>Préparation</h2>
-          ${r.etapes.length ? `<ol class="etapes">${r.etapes.map((e) => `<li><span>${echap(e)}</span></li>`).join('')}</ol>` : '<p class="dates">Aucune étape notée.</p>'}
+          ${r.etapes.length ? `<ol class="etapes">${r.etapes.map((e) => `<li><span>${aLEchelle(e, facteur, true)}</span></li>`).join('')}</ol>` : '<p class="dates">Aucune étape notée.</p>'}
         </section>
       </div>
       ${r.note ? `<div class="note-main">${echap(r.note)}</div>` : ''}
@@ -302,7 +436,13 @@ function vueRecette(id) {
   $('#vue').querySelectorAll('.ingredient input').forEach((c) =>
     c.addEventListener('change', () => { coches[c.dataset.i] = c.checked; c.closest('.ingredient').classList.toggle('coche', c.checked); }));
   const changerPortions = (d) => { etat.portions[id] = Math.max(1, pers + d); vueRecette(id); };
-  if (base) { $('#moins').onclick = () => changerPortions(-1); $('#plus').onclick = () => changerPortions(1); }
+  if (base) {
+    $('#moins').onclick = () => changerPortions(-1);
+    $('#plus').onclick = () => changerPortions(1);
+    $('#moins').disabled = pers <= 1;
+    const r0 = $('#revenir');
+    if (r0) r0.onclick = () => { delete etat.portions[id]; vueRecette(id); };
+  }
   $('#favori').onclick = () => { r.favori = !r.favori; sauverRecette(r); rafraichir(); };
   $('#tester').onclick = () => { r.aTester = !r.aTester; sauverRecette(r); rafraichir(); };
   $('#supprimer').onclick = () => {
@@ -319,7 +459,8 @@ function vueEcrire(id, params) {
   const existante = id ? trouver(id) : null;
   if (id && !existante) return (location.hash = '#/');
   const r = normaliser(existante ? JSON.parse(JSON.stringify(existante)) : { dossier: params.get('d') || cahier.dossiers[0] || '' });
-  if (!r.ingredients.length) r.ingredients = [''];
+  const ingVide = () => ({ qte: '', unite: '', nom: '' });
+  if (!r.ingredients.length) r.ingredients = [ingVide()];
   if (!r.etapes.length) r.etapes = [''];
   let modifie = false;
   let photoChangee = false;
@@ -394,9 +535,43 @@ function vueEcrire(id, params) {
     dessiner();
     return dessiner;
   }
-  const dessinerIng = liste('#ingredients', r.ingredients, false);
+  // ingrédients : quantité, unité, nom. Entrée ajoute une ligne.
+  const choixUnites = (choisie) => UNITES.map(([groupe, u]) => Array.isArray(u)
+    ? `<optgroup label="${groupe}">${u.map((x) => `<option ${x === choisie ? 'selected' : ''}>${echap(x)}</option>`).join('')}</optgroup>`
+    : `<option value="" ${!choisie ? 'selected' : ''}>${echap(u)}</option>`).join('');
+  function dessinerIng(focusIndex) {
+    const el = $('#ingredients');
+    const vals = r.ingredients;
+    el.innerHTML = `<div class="entete-ing" aria-hidden="true"><span>Quantité</span><span>Unité</span><span>Ingrédient</span></div>` +
+      vals.map((v, i) => `<div class="ligne-ing">
+        <input class="qte-saisie" data-i="${i}" data-c="qte" inputmode="decimal" aria-label="Quantité, ingrédient ${i + 1}" placeholder="200" value="${echap(v.qte)}">
+        <select data-i="${i}" data-c="unite" aria-label="Unité, ingrédient ${i + 1}">${choixUnites(v.unite)}</select>
+        <input data-i="${i}" data-c="nom" aria-label="Ingrédient ${i + 1}" placeholder="Farine" value="${echap(v.nom)}">
+        <button type="button" class="retirer" data-i="${i}" aria-label="Retirer l'ingrédient ${i + 1}">×</button></div>`).join('');
+    el.querySelectorAll('[data-c]').forEach((c) => {
+      const maj = () => { vals[c.dataset.i][c.dataset.c] = c.value; marquer(); };
+      c.addEventListener('input', maj);
+      c.addEventListener('change', maj);
+      c.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing && c.tagName === 'INPUT') {
+          e.preventDefault();
+          vals.splice(Number(c.dataset.i) + 1, 0, ingVide());
+          marquer();
+          dessinerIng(Number(c.dataset.i) + 1);
+        }
+      });
+    });
+    el.querySelectorAll('button.retirer').forEach((b) => b.addEventListener('click', () => {
+      vals.splice(Number(b.dataset.i), 1);
+      if (!vals.length) vals.push(ingVide());
+      marquer();
+      dessinerIng();
+    }));
+    if (focusIndex != null) el.querySelectorAll('.qte-saisie')[focusIndex]?.focus();
+  }
+  dessinerIng();
   const dessinerEtapes = liste('#etapes', r.etapes, true);
-  $('#plus-ingredient').onclick = () => { r.ingredients.push(''); marquer(); dessinerIng(r.ingredients.length - 1); };
+  $('#plus-ingredient').onclick = () => { r.ingredients.push(ingVide()); marquer(); dessinerIng(r.ingredients.length - 1); };
   $('#plus-etape').onclick = () => { r.etapes.push(''); marquer(); dessinerEtapes(r.etapes.length - 1); };
 
   // photo
@@ -434,7 +609,7 @@ function vueEcrire(id, params) {
       note: String(d.get('note') || '').trim(),
       aTester: !!d.get('aTester'),
       favori: !!d.get('favori'),
-      ingredients: r.ingredients.map((s) => s.trim()).filter(Boolean),
+      ingredients: r.ingredients.map(versIngredient).filter((i) => i.qte || i.nom),
       etapes: r.etapes.map((s) => s.trim()).filter(Boolean),
       modifiee: Date.now(),
     });
@@ -459,15 +634,17 @@ let toucheCuisine = null;
 function vueCuisine(id) {
   const r = trouver(id);
   if (!r || !r.etapes.length) return (location.hash = '#/');
+  const pers = etat.portions[id] || r.personnes;
+  const facteur = r.personnes ? pers / r.personnes : 1;
   let i = 0;
   const dessiner = () => {
     $('#vue').innerHTML = `<div class="cuisine" role="dialog" aria-label="Mode cuisine">
-      <div class="haut"><strong style="font-family:var(--titre);font-size:18px">${echap(r.nom)}</strong>
+      <div class="haut"><strong style="font-family:var(--titre);font-size:18px">${echap(r.nom)}${facteur !== 1 ? ` <span class="pour-qui">pour ${pers}</span>` : ''}</strong>
         <a class="btn" href="#/r/${r.id}">Fermer</a></div>
       <div class="progression"><div style="width:${((i + 1) / r.etapes.length) * 100}%"></div></div>
       <div class="centre">
         <div class="numero">Étape ${i + 1} sur ${r.etapes.length}</div>
-        <div class="texte-etape">${echap(r.etapes[i])}</div>
+        <div class="texte-etape">${aLEchelle(r.etapes[i], facteur, true)}</div>
         ${i === r.etapes.length - 1 && r.note ? `<div class="note-main" style="max-width:700px">${echap(r.note)}</div>` : ''}
       </div>
       <div class="bas">
