@@ -1,6 +1,6 @@
 [package]
 name = "mon-cahier"
-version = "0.1.0"
+version = "0.1.1"
 description = "Mon cahier : mes recettes, dans un espace privé"
 edition = "2021"
 
